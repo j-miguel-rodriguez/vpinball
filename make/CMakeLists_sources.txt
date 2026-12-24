@@ -237,6 +237,8 @@ set(VPX_SOURCES
    src/renderer/Renderable.h
    src/renderer/Renderer.cpp
    src/renderer/Renderer.h
+   src/renderer/YargAR.cpp
+   src/renderer/YargAR.h
    src/renderer/RenderDevice.cpp
    src/renderer/RenderDevice.h
    src/renderer/RenderCommand.cpp

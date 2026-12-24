@@ -2,6 +2,7 @@
 
 #include "core/stdafx.h"
 #include "Renderer.h"
+#include "renderer/YargAR.h"
 
 #include "core/VPApp.h"
 #include "core/VPXPluginAPIImpl.h"
@@ -383,6 +384,7 @@ void Renderer::SetTable(PinTable *const table)
 
 Renderer::~Renderer()
 {
+   YargAR::Shutdown();
    m_gpu_profiler.Shutdown();
    m_ballMeshBuffer = nullptr;
    #ifdef DEBUG_BALL_SPIN
@@ -1072,7 +1074,7 @@ void Renderer::DrawBackground()
       if (!g_pplayer->m_liveUI->IsEditorBackdropViewMode())
          return;
    }
-   else if (g_pplayer->IsVR() && !m_desktopScenePass)
+   else if ((g_pplayer->IsVR() && !m_desktopScenePass) || YargAR::IsActive())
    {
       m_renderDevice->Clear(clearType::TARGET | clearType::ZBUFFER, 0x00000000);
 #ifdef ENABLE_XR
@@ -2066,7 +2068,7 @@ void Renderer::SetSpaceReference(PartGroupData::SpaceReference spaceReference, b
       case PartGroupData::SpaceReference::SR_CABINET_FEET:
       case PartGroupData::SpaceReference::SR_ROOM:
          for (unsigned int eye = 0; eye < m_mvp.m_nEyes; eye++)
-            m_mvp.SetView(eye, g_pplayer->m_ptable->GetDefaultPlayfieldToCabMatrix() * m_playfieldView[eye]);
+            m_mvp.SetView(eye, YargAR::IsActive() ? YargAR::GetCabinetView() : g_pplayer->m_ptable->GetDefaultPlayfieldToCabMatrix() * m_playfieldView[eye]);
          break;
 
       case PartGroupData::SpaceReference::SR_PLAYFIELD:
@@ -2360,6 +2362,7 @@ void Renderer::RenderDynamics()
          continue;
       RenderItem(renderable, m_noBackdrop);
    }
+   YargAR::RenderCabinet(this);
 
    m_renderDevice->m_basicShader->SetTextureNull(ShaderUniform::tex_base_transmission); // need to reset the bulb light texture, as its used as render target for bloom again
 
@@ -3434,6 +3437,9 @@ int g_yargPlayfieldMonotone = 0;
 
 void Renderer::Render3DScene()
 {
+   YargAR::BeginFrame(this); // AR show mode (iOS): camera pose and light/sound/solenoid demos
+   const bool yargAR = YargAR::IsActive();
+
    // The playfield is usually drawn into the cached static prepass, so a Playfield Color change must re-render it.
    static int s_yargLastPlayfieldMonotone = 0;
    if (const int mono = g_yargModeEnabled ? g_yargPlayfieldMonotone : 0; mono != s_yargLastPlayfieldMonotone)
@@ -3470,9 +3476,11 @@ void Renderer::Render3DScene()
    // Update backdrop visibility and visibility mask
    // For the time being, the Render3DScene only support rendering one 3D view for main scene: dedicated 3D rendering for backglass, topper, apron are not yet implemented
    m_noBackdrop = !g_pplayer->m_liveUI->IsEditorBackdropViewMode() // Force backdrop rendering if its being edited
-      && ((g_pplayer->m_vrDevice != nullptr) || (m_table->GetViewMode() == BG_FULLSCREEN)  || g_pplayer->m_liveUI->IsEditorViewMode());
+      && ((g_pplayer->m_vrDevice != nullptr) || yargAR || (m_table->GetViewMode() == BG_FULLSCREEN)  || g_pplayer->m_liveUI->IsEditorViewMode());
    if (g_pplayer->m_vrDevice)
       m_visibilityMask = m_vrApplyColorKey ? PartGroupData::PlayerModeVisibilityMask::PMVM_MIXED_REALITY : PartGroupData::PlayerModeVisibilityMask::PMVM_VIRTUAL_REALITY;
+   else if (yargAR)
+      m_visibilityMask = PartGroupData::PlayerModeVisibilityMask::PMVM_MIXED_REALITY;
    else if (m_table->GetViewMode() == BG_FULLSCREEN)
       m_visibilityMask = PartGroupData::PlayerModeVisibilityMask::PMVM_CABINET;
    else if (m_table->GetViewMode() == BG_FSS)
@@ -3633,7 +3641,7 @@ void Renderer::Render3DScene()
    #ifdef ENABLE_XR
    const bool hasStereoPass = (m_stereo3Denabled && (m_stereo3D != STEREO_OFF) && (m_stereo3D != STEREO_VR)) || ((m_stereo3D == STEREO_VR) && m_vrApplyColorKey);
    #else
-   const bool hasStereoPass = m_stereo3Denabled && (m_stereo3D != STEREO_OFF);
+   const bool hasStereoPass = (m_stereo3Denabled && (m_stereo3D != STEREO_OFF)) || yargAR;
    #endif
 
    // Perform color grade LUT / dither / tonemapping, also applying bloom and AO
@@ -3680,7 +3688,25 @@ void Renderer::Render3DScene()
    }
 
    // Apply stereo
-   renderedRT = ApplyStereo(renderedRT, m_renderDevice->GetOutputBackBuffer());
+   if (yargAR)
+   {
+      // Transparent where nothing was drawn, so that the camera image shows
+      m_renderDevice->ResetRenderState();
+      m_renderDevice->SetRenderState(RenderState::ALPHABLENDENABLE, RenderState::RS_FALSE);
+      m_renderDevice->SetRenderState(RenderState::CULLMODE, RenderState::CULL_NONE);
+      m_renderDevice->SetRenderState(RenderState::ZWRITEENABLE, RenderState::RS_FALSE);
+      m_renderDevice->SetRenderState(RenderState::ZENABLE, RenderState::RS_FALSE);
+      m_renderDevice->SetRenderTarget("YargAR"s, m_renderDevice->GetOutputBackBuffer(), false);
+      m_renderDevice->AddRenderTargetDependency(renderedRT);
+      m_renderDevice->AddRenderTargetDependency(GetBackBufferTexture());
+      m_renderDevice->m_FBShader->SetTexture(ShaderUniform::tex_depth, GetBackBufferTexture()->GetDepthSampler());
+      m_renderDevice->m_FBShader->SetTexture(ShaderUniform::tex_fb_unfiltered, renderedRT->GetColorSampler());
+      m_renderDevice->m_FBShader->SetTechnique(ShaderTechnique::vr_passthrough);
+      m_renderDevice->DrawFullscreenTexturedQuad(m_renderDevice->m_FBShader);
+      renderedRT = m_renderDevice->GetOutputBackBuffer();
+   }
+   else
+      renderedRT = ApplyStereo(renderedRT, m_renderDevice->GetOutputBackBuffer());
 
    if (!uiBeforeStero && xrUILayer == nullptr)
    {
@@ -4211,6 +4237,8 @@ void Renderer::DrawEmbeddedQuad(RenderTarget* outputRT, int x, int y, int w, int
 
 void Renderer::ClearEmbeddedAncillaryWindow(VPXWindowId window, const VPX::RenderOutput& output, RenderTarget* embedRT)
 {
+   if (YargAR::IsActive()) // Screen space windows (DMD, highway, keys) are not placed in the room yet
+      return;
    if (output.GetMode() != VPX::RenderOutput::OM_EMBEDDED)
       return;
 
@@ -4254,6 +4282,8 @@ VPXRenderContext2D& Renderer::GetAncillaryRenderContext(VPXWindowId window, floa
 
 void Renderer::RenderAncillaryWindow(VPXWindowId window, const VPX::RenderOutput& output, RenderTarget* embedRT, const vector<AncillaryRendererDef>& ancillaryWndRenderers)
 {
+   if (YargAR::IsActive()) // Screen space windows (DMD, highway, keys) are not placed in the room yet
+      return;
    bool isOutputLinear;
    int m_outputX, m_outputY, m_outputW, m_outputH;
    RenderDevice* const rd = m_renderDevice;

@@ -265,6 +265,7 @@ endfunction()
 function(group_postprocess)
    begin_group(postprocess "Postprocess Shaders")
    process_shader(postprocess "fs_pp_passthrough.sc" "fs_pp_passthrough_" "fragment" "STEREO")
+   process_shader(postprocess "fs_pp_ar.sc" "fs_pp_ar_" "fragment" "NOSTEREO") # YARG AR show mode
    foreach(k 0 1)
       list(GET stereo ${k} st)
       list(GET st_output ${k} st_o)

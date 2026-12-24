@@ -1459,6 +1459,7 @@ void Shader::Load()
       BGFX_EMBEDDED_SHADER_ST(fs_pp_irradiance),
       BGFX_EMBEDDED_SHADER_ST(fs_pp_msaa_depth),
       BGFX_EMBEDDED_SHADER(fs_pp_passthrough),
+      BGFX_EMBEDDED_SHADER(fs_pp_ar), // YARG AR show mode
       // Motion Blur as post-processes
       BGFX_EMBEDDED_SHADER_ST(fs_pp_motionblur),
       // Anti-Aliasing as post-processes
@@ -1640,6 +1641,8 @@ void Shader::Load()
       // Postprocessed color keyed passthrough
       if (m_isStereo)
          loadProgram(embeddedShaders, ShaderTechnique::vr_passthrough, "vs_postprocess_st", "fs_pp_passthrough");
+      else // YARG AR show mode (iOS)
+         loadProgram(embeddedShaders, ShaderTechnique::vr_passthrough, "vs_postprocess", "fs_pp_ar");
 
       // Postprocessed antialiasing
       loadProgram(embeddedShaders, ShaderTechnique::NFAA, STEREO(vs_postprocess), STEREO(fs_pp_nfaa));

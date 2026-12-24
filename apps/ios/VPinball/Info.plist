@@ -44,6 +44,8 @@
 			<string>ExtendedGamepad</string>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera shows the table in your room in AR mode.</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>UIApplicationSceneManifest</key>

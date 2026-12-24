@@ -71,8 +71,12 @@ struct RenderMeshDesc
    const Vertex3D_NoTex2* edgeVertices = nullptr; // Vertices, required by UIEdgeMode::Outline
 };
 
+namespace YargAR { void RenderCabinet(class Renderer* renderer); }
+
 class Renderer final
 {
+friend void YargAR::RenderCabinet(Renderer* renderer); // AR show mode
+
 public:
    Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncMode, const StereoMode stereo3D);
    ~Renderer();

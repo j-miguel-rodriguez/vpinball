@@ -718,7 +718,13 @@ elseif(PLATFORM STREQUAL "ios" OR PLATFORM STREQUAL "ios-simulator" OR PLATFORM 
       list(APPEND VPINBALL_SOURCES
          lib/src/VPinballLib_iOS.h
          lib/src/VPinballLib_iOS.cpp
+         $<TARGET_OBJECTS:YargARView>
       )
+      # YARG + VPX integration project: ARKit part of the AR show mode. Its own target, so that VPX's Windows
+      # compatibility headers and definitions stay away from UIKit/ARKit.
+      enable_language(OBJCXX)
+      add_library(YargARView OBJECT lib/src/YargARView.mm lib/src/YargARView.h)
+      target_compile_options(YargARView PRIVATE -fobjc-arc)
    endif()
 
    if(PLATFORM STREQUAL "android")
@@ -870,6 +876,7 @@ elseif(PLATFORM STREQUAL "ios" OR PLATFORM STREQUAL "ios-simulator" OR PLATFORM 
          "-framework CoreServices"
          "-framework CoreText"
          "-framework AVFoundation"
+         "-framework ARKit"
          "-framework ImageIO"
          "-framework UIKit"
          "-framework CoreBluetooth"
