@@ -371,7 +371,7 @@ static NSArray<NSString*>* ToggleNames() { return @[ @"Lights", @"Sound", @"Coil
    // Middle of the screen, a bit low so that a whole machine fits above it
    const simd_float4x4 camera = simd_inverse([frame.camera viewMatrixForOrientation:_overlay.window.windowScene.interfaceOrientation]);
    const simd_float3 origin = camera.columns[3].xyz;
-   const simd_float3 direction = simd_normalize((camera * simd_make_float4(0.f, -0.15f, -1.f, 0.f)).xyz);
+   const simd_float3 direction = simd_normalize(simd_mul(camera, simd_make_float4(0.f, -0.15f, -1.f, 0.f)).xyz);
    ARRaycastQuery* const query = [[ARRaycastQuery alloc] initWithOrigin:origin direction:direction allowingTarget:ARRaycastTargetEstimatedPlane alignment:ARRaycastTargetAlignmentHorizontal];
    ARRaycastResult* const hit = [_session raycast:query].firstObject;
    if (hit != nil)
