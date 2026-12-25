@@ -720,10 +720,10 @@ elseif(PLATFORM STREQUAL "ios" OR PLATFORM STREQUAL "ios-simulator" OR PLATFORM 
          lib/src/VPinballLib_iOS.cpp
          $<TARGET_OBJECTS:YargARView>
       )
-      # YARG + VPX integration project: ARKit part of the AR show mode. Its own target, so that VPX's Windows
+      # YARG + VPX integration project: ARKit part of the AR show mode, and crash recorder. Its own target, so that VPX's Windows
       # compatibility headers and definitions stay away from UIKit/ARKit.
       enable_language(OBJCXX)
-      add_library(YargARView OBJECT lib/src/YargARView.mm lib/src/YargARView.h)
+      add_library(YargARView OBJECT lib/src/YargARView.mm lib/src/YargARView.h lib/src/YargCrashLog.mm lib/src/YargCrashLog.h)
       target_compile_options(YargARView PRIVATE -fobjc-arc)
    endif()
 
@@ -877,6 +877,7 @@ elseif(PLATFORM STREQUAL "ios" OR PLATFORM STREQUAL "ios-simulator" OR PLATFORM 
          "-framework CoreText"
          "-framework AVFoundation"
          "-framework ARKit"
+         "-framework MetricKit"
          "-framework ImageIO"
          "-framework UIKit"
          "-framework CoreBluetooth"

@@ -26,6 +26,10 @@
 
 #ifdef __APPLE__
 #include "VPinballLib_iOS.h"
+#include <TargetConditionals.h>
+#if TARGET_OS_IOS
+#include "YargCrashLog.h" // YARG + VPX integration: crash recorder
+#endif
 #endif
 
 
@@ -256,6 +260,9 @@ void VPinballLib::Init(VPinballEventCallback eventCallback, VPinballRumbleCallba
       g_app = new ::VPApp();
       g_app->SetCommandLineCustomSettingsFileName((g_app->m_fileLocator.GetAppPath(FileLocator::AppSubFolder::Preferences) / "VPinballX.ini"sv));
       g_app->InitInstance();
+#if defined(__APPLE__) && TARGET_OS_IOS
+      YargCrashLog_Install(g_app->m_fileLocator.GetAppPath(FileLocator::AppSubFolder::Preferences).string().c_str(), [](const char* message) { PLOGI << message; });
+#endif
 
       lib->UpdateWebServer();
 
@@ -518,7 +525,12 @@ VPINBALL_STATUS VPinballLib::LoadTable(const string& tablePath)
    }
 
    if (g_settingsService.GetAppSettings().GetGlobal_ResetLogOnPlay())
+   {
       Logger::Truncate();
+#if defined(__APPLE__) && TARGET_OS_IOS
+      YargCrashLog_ReportPreviousRun(); // Not lost with the old log
+#endif
+   }
 
    CComObject<PinTable>::CreateInstance(&m_pTable);
    m_pTable->AddRef();
