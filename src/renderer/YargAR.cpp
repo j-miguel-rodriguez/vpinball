@@ -44,10 +44,14 @@ static bool s_wantActive = false;
 static bool s_play = false; // Play mode: the game as usual (ball, touch zones, displays), seen in the room
 static int s_demo = DEMO_IDLE;
 static bool s_lightsOn = true, s_soundOn = true, s_coilsOn = true, s_cabinetOn = true;
+static bool s_lightReflections = false; // Set when the phone does not keep up, until the table is closed
+static int s_frames = 0, s_slowPeriods = 0;
+static double s_statsStart = 0., s_lastFrame = 0., s_worstFrame = 0.;
 static Matrix3D s_cabView = Matrix3D::MatrixIdentity();
 
 bool IsActive() { return s_active; }
 bool HidesGame() { return s_active && !s_play; }
+bool HasLightReflections() { return s_active && s_lightReflections; }
 const Matrix3D& GetCabinetView() { return s_cabView; }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -590,6 +594,10 @@ static void Activate(Renderer* const renderer, const bool active)
    else
       StopShow();
    s_active = active;
+   s_frames = 0;
+   s_slowPeriods = 0;
+   s_worstFrame = 0.;
+   s_statsStart = Now(); // The clock restarts with each table
    renderer->DisableStaticPrePass(active); // The camera always moves
    if (!active)
       renderer->InitLayout();
@@ -609,13 +617,26 @@ void BeginFrame(Renderer* const renderer)
 
    UpdateShow();
 
-   static double lastStats = 0.;
-   if (const double now = Now(); now - lastStats >= 5.)
+   // Frame statistics. Reflections redraw the whole table when nothing is prerendered: drop them if that is too much
+   const double now = Now();
+   if (s_frames++ > 0)
+      s_worstFrame = max(s_worstFrame, now - s_lastFrame);
+   s_lastFrame = now;
+   if (now - s_statsStart >= 5.)
    {
-      lastStats = now;
+      const int fps = (int)((double)(s_frames - 1) / (now - s_statsStart) + 0.5);
+      s_slowPeriods = fps < 50 ? s_slowPeriods + 1 : 0;
+      const bool wasLight = s_lightReflections;
+      s_lightReflections |= s_slowPeriods >= 2;
       YargARStats stats;
       YargARView_GetStats(&stats);
-      PLOGI << "[ar] " << (s_play ? "Play" : kDemoNames[s_demo]) << ": " << (int)(g_pplayer->m_fps + 0.5f) << " fps, app memory " << (int)stats.memoryMB << " MB, heat level " << stats.thermalState << " of 3";
+      PLOGI << "[ar] " << (s_play ? "Play" : kDemoNames[s_demo]) << ": " << fps << " fps, slowest frame " << (int)(s_worstFrame * 1000.) << " ms, frame preparation "
+            << g_pplayer->m_logicProfiler.GetSlidingAvg(FrameProfiler::PROFILE_PREPARE_FRAME) / 1000. << " ms, wait for GPU "
+            << g_pplayer->m_renderProfiler->GetSlidingAvg(FrameProfiler::PROFILE_RENDER_WAIT_SC) / 1000. << " ms, app memory " << (int)stats.memoryMB << " MB, heat level " << stats.thermalState << " of 3"
+            << (s_lightReflections && !wasLight ? ", too slow: reflections reduced to the ball" : "");
+      s_statsStart = now;
+      s_frames = 1;
+      s_worstFrame = 0.;
    }
 
    // Table space (x right, y to the player, z up, VPU) to the room (ARKit: y up, meters), then to the camera. Views must
@@ -663,6 +684,7 @@ void Shutdown()
    s_active = false;
    s_wantActive = false;
    s_play = false;
+   s_lightReflections = false;
    s_scriptReady = false; // The helper Sub lives in the table's script
    s_lightsLocked = false;
    s_activeSol = 0;
@@ -704,6 +726,7 @@ namespace YargAR
 {
 bool IsActive() { return false; }
 bool HidesGame() { return false; }
+bool HasLightReflections() { return false; }
 bool SkipFrame() { return false; }
 void BeginFrame(Renderer*) { }
 const Matrix3D& GetCabinetView() { static const Matrix3D identity = Matrix3D::MatrixIdentity(); return identity; }

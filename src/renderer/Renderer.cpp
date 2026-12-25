@@ -4457,6 +4457,8 @@ void Renderer::RenderAncillaryWindow(VPXWindowId window, const VPX::RenderOutput
 RenderProbe::ReflectionMode Renderer::GetMaxReflectionMode() const
 {
    // For dynamic mode, static reflections are not available so adapt the mode
+   if (YargAR::HasLightReflections())
+      return min(m_maxReflectionMode, RenderProbe::REFL_BALLS);
    return !IsUsingStaticPrepass() && m_maxReflectionMode >= RenderProbe::REFL_STATIC ? RenderProbe::REFL_DYNAMIC : m_maxReflectionMode;
 }
 
@@ -4466,7 +4468,7 @@ int Renderer::GetAOMode() const // 0=Off, 1=Static, 2=Dynamic
    if (m_disableAO || !m_table->m_enableAO || !m_renderDevice->DepthBufferReadBackAvailable() || m_table->m_AOScale == 0.f)
       return 0;
    // The existing implementation suffers from high temporal artefacts that make it unsuitable for dynamic camera situations
-   if (m_stereo3D == STEREO_VR)
+   if (m_stereo3D == STEREO_VR || YargAR::IsActive())
       return 0;
    if (m_dynamicAO)
       return 2;

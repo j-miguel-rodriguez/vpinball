@@ -13,6 +13,7 @@ namespace YargAR
 {
 bool IsActive(); // True while the table is displayed over the camera
 bool HidesGame(); // AR show mode proper: no ball, no screen space displays. False in AR play mode
+bool HasLightReflections(); // Reflect only the ball, to keep the frame rate
 bool SkipFrame(); // True when the camera has no new image yet: drawing the same view again would only cost heat
 void BeginFrame(Renderer* renderer); // Start of Render3DScene: AR button, camera pose, show update
 const Matrix3D& GetCabinetView(); // Cabinet space (unsloped, z = 0 on the floor) to camera
