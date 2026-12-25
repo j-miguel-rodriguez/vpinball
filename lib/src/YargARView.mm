@@ -4,6 +4,7 @@
 #import <ARKit/ARKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
+#include <mach/mach.h>
 
 #include "YargARView.h"
 
@@ -124,6 +125,7 @@
 
    ARSession* _session;
    NSTimeInterval _lastTimestamp;
+   CFTimeInterval _lastFrameTime;
    BOOL _on;
    BOOL _placed;
    BOOL _foundFloor;
@@ -389,6 +391,14 @@ static NSArray<NSString*>* ToggleNames() { return @[ @"Lights", @"Sound", @"Coil
    _yaw = atan2f(origin.x - _position.x, origin.z - _position.z) + _yawOffset; // Player side toward the phone
 }
 
+- (BOOL)hasNewFrame
+{
+   if (CACurrentMediaTime() - _lastFrameTime > 0.05)
+      return YES; // Camera late or interrupted: keep drawing
+   ARFrame* const frame = _session.currentFrame;
+   return frame == nil || frame.timestamp != _lastTimestamp;
+}
+
 - (BOOL)getPose:(YargARPose*)pose
 {
    if (!_on)
@@ -402,6 +412,7 @@ static NSArray<NSString*>* ToggleNames() { return @[ @"Lights", @"Sound", @"Coil
    if (frame != nil && frame.timestamp != _lastTimestamp)
    {
       _lastTimestamp = frame.timestamp;
+      _lastFrameTime = CACurrentMediaTime();
       const UIInterfaceOrientation orientation = _overlay.window.windowScene.interfaceOrientation;
       if (!_placed)
          [self followFloor:frame];
@@ -446,6 +457,23 @@ extern "C" void YargARView_Detach()
 {
    [s_controller detach];
    s_controller = nil;
+}
+
+extern "C" int YargARView_HasNewFrame()
+{
+   @autoreleasepool
+   {
+      return s_controller == nil || [s_controller hasNewFrame] ? 1 : 0;
+   }
+}
+
+extern "C" void YargARView_GetStats(YargARStats* stats)
+{
+   task_vm_info_data_t info = {};
+   mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+   const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count);
+   stats->memoryMB = result == KERN_SUCCESS ? (float)((double)info.phys_footprint / (1024. * 1024.)) : 0.f;
+   stats->thermalState = (int)NSProcessInfo.processInfo.thermalState;
 }
 
 extern "C" int YargARView_GetPose(YargARPose* pose)

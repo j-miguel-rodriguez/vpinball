@@ -1,6 +1,7 @@
 // license:GPLv3+
 
 #include "core/stdafx.h"
+#include "renderer/YargAR.h"
 
 #include <iomanip>
 #include <ctime>
@@ -2284,6 +2285,9 @@ bool Player::CallbackSteppedGameLoop()
 
    // Continuously process input, synchronize with emulation and step physics to keep latency low
    UpdateGameLogic();
+
+   if (YargAR::SkipFrame()) // AR show mode (iOS): follow the camera rate
+      return false;
 
    // If rendering thread is ready, push a new frame as soon as possible
    if (m_renderer->m_renderDevice->m_frameRequested && !m_renderer->m_renderDevice->m_framePending && m_renderer->m_renderDevice->m_frameMutex.try_lock())

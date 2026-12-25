@@ -144,7 +144,28 @@ static void FireRomSolenoid(const int sol, const bool on)
          "vpmDoSolCallback aNo, aOn\n"
          "End Sub\n"s, false);
    }
-   g_pplayer->m_scriptInterpreter->Evaluate("On Error Resume Next\nYargARFireSol "s + std::to_string(sol) + ", " + (on ? "True" : "False") + '\n', false);
+   // Called through the script's dispatch, not Evaluate: the script engine keeps every evaluated snippet until the
+   // table is closed, so evaluating at each coil step would leak.
+   IDispatch* disp = nullptr;
+   g_pplayer->m_scriptInterpreter->GetScriptDispatch(&disp);
+   if (disp == nullptr)
+      return;
+   WCHAR name[] = L"YargARFireSol";
+   LPOLESTR names = name;
+   DISPID dispid;
+   if (SUCCEEDED(disp->GetIDsOfNames(IID_NULL, &names, 1, 0, &dispid)))
+   {
+      VARIANT args[2]; // In reverse order
+      VariantInit(&args[0]);
+      VariantInit(&args[1]);
+      V_VT(&args[0]) = VT_BOOL;
+      V_BOOL(&args[0]) = on ? VARIANT_TRUE : VARIANT_FALSE;
+      V_VT(&args[1]) = VT_I4;
+      V_I4(&args[1]) = sol;
+      DISPPARAMS params = { args, nullptr, 2, 0 };
+      disp->Invoke(dispid, IID_NULL, 0, DISPATCH_METHOD, &params, nullptr, nullptr, nullptr);
+   }
+   disp->Release();
 }
 
 static void MoveFlippers(const bool up, const int side) // side: 0 left, 1 right, 2 both
@@ -252,7 +273,6 @@ static void StartShow()
             (light->m_d.m_vCenter.x - table->m_left) / (table->m_right - table->m_left), //
             1.f - (light->m_d.m_vCenter.y - table->m_top) / (table->m_bottom - table->m_top) });
       }
-   s_scriptReady = false;
    SetDemo(DEMO_IDLE);
    PLOGI << "[ar] show mode started, " << s_lights.size() << " table lights";
 }
@@ -501,12 +521,7 @@ void RenderCabinet(Renderer* const renderer)
       if (s_lightsOn)
          switch (s_demo)
          {
-         case DEMO_IDLE:
-         {
-            const float l = 0.35f + 0.2f * sinf(t * 0.9f + led.path * 6.f);
-            c = vec3(l, l * 0.45f, l * 0.12f);
-            break;
-         }
+         case DEMO_IDLE: break; // The machine as it is before a coin: its own boards drive its lights, no added strips
          case DEMO_WAVE: c = Hue(led.path - t * 0.25f, 1.2f); break;
          case DEMO_CHASE:
          {
@@ -531,6 +546,8 @@ void RenderCabinet(Renderer* const renderer)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Camera
+
+bool SkipFrame() { return s_active && s_wantActive && !YargARView_HasNewFrame(); }
 
 static void Activate(Renderer* const renderer, const bool active)
 {
@@ -559,6 +576,15 @@ void BeginFrame(Renderer* const renderer)
       return;
 
    UpdateShow();
+
+   static double lastStats = 0.;
+   if (const double now = Now(); now - lastStats >= 5.)
+   {
+      lastStats = now;
+      YargARStats stats;
+      YargARView_GetStats(&stats);
+      PLOGI << "[ar] " << kDemoNames[s_demo] << ": " << (int)(g_pplayer->m_fps + 0.5f) << " fps, app memory " << (int)stats.memoryMB << " MB, heat level " << stats.thermalState << " of 3";
+   }
 
    // Table space (x right, y to the player, z up, VPU) to the room (ARKit: y up, meters), then to the camera. Views must
    // be orthonormal for shading, so everything is kept in VPU and the scale goes to the projection (as VRDevice does).
@@ -604,6 +630,7 @@ void Shutdown()
    // The table's parts are being released: forget them without touching them
    s_active = false;
    s_wantActive = false;
+   s_scriptReady = false; // The helper Sub lives in the table's script
    s_lightsLocked = false;
    s_activeSol = 0;
    s_demo = DEMO_IDLE;
@@ -637,6 +664,7 @@ extern "C" const char* YargAR_DemoName() { return YargAR::kDemoNames[YargAR::s_d
 namespace YargAR
 {
 bool IsActive() { return false; }
+bool SkipFrame() { return false; }
 void BeginFrame(Renderer*) { }
 const Matrix3D& GetCabinetView() { static const Matrix3D identity = Matrix3D::MatrixIdentity(); return identity; }
 void RenderCabinet(Renderer*) { }

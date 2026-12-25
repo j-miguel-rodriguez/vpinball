@@ -17,10 +17,18 @@ struct YargARPose
    float scale; // 1 = life size
 };
 
+struct YargARStats
+{
+   float memoryMB; // What iOS counts against the app's limit
+   int thermalState; // 0 nominal ... 3 critical
+};
+
 // Implemented by YargARView.mm (main thread only)
 void YargARView_Attach(void* metalLayer); // Shows the AR button over the game (cheap when already done)
 void YargARView_Detach();
 int YargARView_GetPose(struct YargARPose* pose); // 0 until the camera runs
+int YargARView_HasNewFrame(void); // 0 if the camera image is the one of the last pose (always 1 if it is late)
+void YargARView_GetStats(struct YargARStats* stats);
 
 // Implemented by YargAR.cpp
 void YargAR_OnActive(int active);
