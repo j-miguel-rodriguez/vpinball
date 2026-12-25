@@ -116,6 +116,7 @@
    YargAROverlay* _overlay;
    YargCameraView* _camera;
    UIButton* _arButton;
+   UIButton* _modeButton;
    UIStackView* _bar;
    UILabel* _demoLabel;
    UILabel* _hint;
@@ -127,6 +128,7 @@
    NSTimeInterval _lastTimestamp;
    CFTimeInterval _lastFrameTime;
    BOOL _on;
+   BOOL _play;
    BOOL _placed;
    BOOL _foundFloor;
    simd_float3 _position;
@@ -182,6 +184,9 @@ static NSArray<NSString*>* ToggleNames() { return @[ @"Lights", @"Sound", @"Coil
    _arButton.alpha = 0.6;
    _arButton.translatesAutoresizingMaskIntoConstraints = NO;
    [_overlay addSubview:_arButton];
+   _modeButton = [self buttonWithTitle:@"Play" action:@selector(toggleMode)];
+   _modeButton.translatesAutoresizingMaskIntoConstraints = NO;
+   [_overlay addSubview:_modeButton];
 
    _demoLabel = [[UILabel alloc] init];
    _demoLabel.textColor = UIColor.whiteColor;
@@ -231,6 +236,8 @@ static NSArray<NSString*>* ToggleNames() { return @[ @"Lights", @"Sound", @"Coil
    [NSLayoutConstraint activateConstraints:@[
       [_arButton.topAnchor constraintEqualToAnchor:safe.topAnchor constant:4],
       [_arButton.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],
+      [_modeButton.topAnchor constraintEqualToAnchor:_arButton.topAnchor],
+      [_modeButton.trailingAnchor constraintEqualToAnchor:_arButton.leadingAnchor constant:-8],
       [_bar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-10],
       [_bar.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
       [_bar.widthAnchor constraintLessThanOrEqualToConstant:480], wide,
@@ -256,8 +263,13 @@ static NSArray<NSString*>* ToggleNames() { return @[ @"Lights", @"Sound", @"Coil
    [self setTitle:_placed ? @"Move" : @"Place here" of:_placeButton];
    [self setTitle:_scale == 1.f ? @"Life size" : @"Tabletop size" of:_sizeButton];
    _arButton.alpha = _on ? 1.0 : 0.6;
-   _bar.hidden = !_on;
-   _overlay.capturesTouches = _on;
+   [self setTitle:_play ? @"AR tools" : @"Play" of:_modeButton];
+   _modeButton.hidden = !_on;
+   _modeButton.alpha = _play ? 0.6 : 1.0;
+   if (_play)
+      _arButton.alpha = 0.6;
+   _bar.hidden = !_on || _play;
+   _overlay.capturesTouches = _on && !_play; // While playing, touches go to VPX's own zones
 }
 
 - (void)refreshHint
@@ -274,6 +286,15 @@ static NSArray<NSString*>* ToggleNames() { return @[ @"Lights", @"Sound", @"Coil
 #pragma mark Actions
 
 - (void)toggleAR { [self setOn:!_on]; }
+
+- (void)toggleMode
+{
+   _play = !_play;
+   if (_play)
+      _placed = YES; // Stop following the phone
+   YargAR_OnPlay(_play);
+   [self refresh];
+}
 
 - (void)previousDemo
 {
@@ -349,6 +370,8 @@ static NSArray<NSString*>* ToggleNames() { return @[ @"Lights", @"Sound", @"Coil
       _metalView.opaque = _savedViewOpaque;
       _metalView.backgroundColor = _savedBackground;
    }
+   _play = NO;
+   YargAR_OnPlay(NO);
    YargAR_OnActive(on);
    [self refresh];
    [self refreshHint];

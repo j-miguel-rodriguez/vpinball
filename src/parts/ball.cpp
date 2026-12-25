@@ -254,7 +254,7 @@ void Ball::Render(const unsigned int renderMask)
    TRACE_FUNCTION();
    
    if (!m_d.m_visible
-    || YargAR::IsActive() // AR show mode: no ball
+    || YargAR::HidesGame() // AR show mode: no ball
     || isStaticOnly
     || (isReflectionPass && !m_d.m_reflectionEnabled))
       return;

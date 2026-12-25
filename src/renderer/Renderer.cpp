@@ -4237,7 +4237,7 @@ void Renderer::DrawEmbeddedQuad(RenderTarget* outputRT, int x, int y, int w, int
 
 void Renderer::ClearEmbeddedAncillaryWindow(VPXWindowId window, const VPX::RenderOutput& output, RenderTarget* embedRT)
 {
-   if (YargAR::IsActive()) // Screen space windows (DMD, highway, keys) are not placed in the room yet
+   if (YargAR::HidesGame()) // No screen space windows (DMD, highway, keys) over the show
       return;
    if (output.GetMode() != VPX::RenderOutput::OM_EMBEDDED)
       return;
@@ -4282,7 +4282,7 @@ VPXRenderContext2D& Renderer::GetAncillaryRenderContext(VPXWindowId window, floa
 
 void Renderer::RenderAncillaryWindow(VPXWindowId window, const VPX::RenderOutput& output, RenderTarget* embedRT, const vector<AncillaryRendererDef>& ancillaryWndRenderers)
 {
-   if (YargAR::IsActive()) // Screen space windows (DMD, highway, keys) are not placed in the room yet
+   if (YargAR::HidesGame()) // No screen space windows (DMD, highway, keys) over the show
       return;
    bool isOutputLinear;
    int m_outputX, m_outputY, m_outputW, m_outputH;

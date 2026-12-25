@@ -41,11 +41,13 @@ static constexpr float kBeatsPerSecond = 2.f; // 120 BPM
 
 static bool s_active = false;
 static bool s_wantActive = false;
+static bool s_play = false; // Play mode: the game as usual (ball, touch zones, displays), seen in the room
 static int s_demo = DEMO_IDLE;
 static bool s_lightsOn = true, s_soundOn = true, s_coilsOn = true, s_cabinetOn = true;
 static Matrix3D s_cabView = Matrix3D::MatrixIdentity();
 
 bool IsActive() { return s_active; }
+bool HidesGame() { return s_active && !s_play; }
 const Matrix3D& GetCabinetView() { return s_cabView; }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -316,6 +318,9 @@ static float LightLevel(const float t, const float u, const float v, vec3& color
 
 static void UpdateShow()
 {
+   if (s_play)
+      return; // The game owns the lights and the coils
+
    const float t = (float)(Now() - s_demoStart);
 
    // Lights
@@ -377,6 +382,9 @@ static std::shared_ptr<MeshBuffer> s_cabinetMesh;
 static vector<Board> s_boards;
 static vector<Led> s_leds;
 static unsigned int s_backglassStart = 0, s_backglassCount = 0;
+static unsigned int s_scoreStart = 0, s_scoreCount = 0;
+static Vertex3Ds s_scorePos; // Top left corner, seen from the player
+static float s_scoreWidth = 0.f, s_scoreHeight = 0.f;
 static Vertex3Ds s_backglassPos;
 
 // Box whose bottom and top heights may differ between its back (y0) and front (y1)
@@ -451,6 +459,15 @@ static void BuildCabinet(Renderer* const renderer)
    AddBox(verts, indices, cx - bbw + 0.03f * M, cx + bbw - 0.03f * M, bbFront, bbFront + 0.004f * M, bb0 + 0.21f * M, bb0 + 0.21f * M, bb1 - 0.03f * M, bb1 - 0.03f * M);
    s_backglassCount = (unsigned int)indices.size() - s_backglassStart;
    s_backglassPos = Vertex3Ds(cx, bbFront, 0.5f * (bb0 + bb1));
+
+   // Score display, 4:1 like a dot matrix, in the speaker panel
+   s_scoreWidth = 0.56f * M;
+   s_scoreHeight = 0.25f * s_scoreWidth;
+   const float scoreY = bbFront + 0.006f * M, scoreZ = bb0 + 0.11f * M;
+   s_scoreStart = (unsigned int)indices.size();
+   AddBox(verts, indices, cx - 0.5f * s_scoreWidth, cx + 0.5f * s_scoreWidth, scoreY, scoreY + 0.002f * M, scoreZ - 0.5f * s_scoreHeight, scoreZ - 0.5f * s_scoreHeight, scoreZ + 0.5f * s_scoreHeight, scoreZ + 0.5f * s_scoreHeight);
+   s_scoreCount = (unsigned int)indices.size() - s_scoreStart;
+   s_scorePos = Vertex3Ds(cx - 0.5f * s_scoreWidth, scoreY + 0.006f * M, scoreZ + 0.5f * s_scoreHeight);
 
    // LED strips: short segments along lines
    const float r = 0.005f * M;
@@ -539,7 +556,22 @@ void RenderCabinet(Renderer* const renderer)
    const vec3 glass = !s_lightsOn ? vec3(0.02f, 0.02f, 0.03f) : s_demo == DEMO_IDLE ? vec3(0.10f, 0.07f, 0.16f) : Hue(t * 0.1f, 0.10f + 0.25f * beat);
    shader->SetVector(ShaderUniform::staticColor_Alpha, glass.x, glass.y, glass.z, 1.f);
    rd->DrawMesh(shader, false, s_backglassPos, 0.f, s_cabinetMesh, RenderDevice::TRIANGLELIST, s_backglassStart, s_backglassCount);
+   shader->SetVector(ShaderUniform::staticColor_Alpha, 0.f, 0.f, 0.f, 1.f);
+   rd->DrawMesh(shader, false, s_scorePos, 0.f, s_cabinetMesh, RenderDevice::TRIANGLELIST, s_scoreStart, s_scoreCount);
    shader->SetVector(ShaderUniform::staticColor_Alpha, 1.f, 1.f, 1.f, 1.f);
+
+   // The table's own score display (ROM DMD...), as a flasher embedding the ScoreView window would do
+   rd->SetRenderState(RenderState::ALPHABLENDENABLE, RenderState::RS_FALSE);
+   rd->SetRenderState(RenderState::ZWRITEENABLE, RenderState::RS_FALSE);
+   const Matrix3D onPanel(s_scoreWidth, 0.f, 0.f, 0.f, // (0,0)-(1,1), y down, to the panel facing the player
+      0.f, 0.f, -s_scoreHeight, 0.f, //
+      0.f, 0.f, 0.f, 0.f, //
+      s_scorePos.x, s_scorePos.y, s_scorePos.z, 1.f);
+   VPXRenderContext2D& context = renderer->GetAncillaryRenderContext(VPXWindowId::VPXWINDOW_ScoreView, s_scoreWidth, s_scoreHeight, false, true, 0.f, onPanel);
+   for (const auto& display : g_pplayer->m_ancillaryWndRenderers[VPXWindowId::VPXWINDOW_ScoreView])
+      if (display.Render(&context, display.context))
+         break;
+   rd->ResetRenderState();
    renderer->SetSpaceReference(PartGroupData::SpaceReference::SR_PLAYFIELD, false);
    renderer->UpdateBasicShaderMatrix();
 }
@@ -583,7 +615,7 @@ void BeginFrame(Renderer* const renderer)
       lastStats = now;
       YargARStats stats;
       YargARView_GetStats(&stats);
-      PLOGI << "[ar] " << kDemoNames[s_demo] << ": " << (int)(g_pplayer->m_fps + 0.5f) << " fps, app memory " << (int)stats.memoryMB << " MB, heat level " << stats.thermalState << " of 3";
+      PLOGI << "[ar] " << (s_play ? "Play" : kDemoNames[s_demo]) << ": " << (int)(g_pplayer->m_fps + 0.5f) << " fps, app memory " << (int)stats.memoryMB << " MB, heat level " << stats.thermalState << " of 3";
    }
 
    // Table space (x right, y to the player, z up, VPU) to the room (ARKit: y up, meters), then to the camera. Views must
@@ -630,6 +662,7 @@ void Shutdown()
    // The table's parts are being released: forget them without touching them
    s_active = false;
    s_wantActive = false;
+   s_play = false;
    s_scriptReady = false; // The helper Sub lives in the table's script
    s_lightsLocked = false;
    s_activeSol = 0;
@@ -644,9 +677,15 @@ void Shutdown()
 
 // Called by the AR view's buttons (main thread, which is also the game's thread)
 extern "C" void YargAR_OnActive(int active) { YargAR::s_wantActive = active != 0; }
-extern "C" void YargAR_OnStepDemo(int step)
+extern "C" void YargAR_OnPlay(int play)
 {
    if (YargAR::s_active && g_pplayer)
+      YargAR::SetDemo(YargAR::DEMO_IDLE); // Gives lights and coils back to the table
+   YargAR::s_play = play != 0;
+}
+extern "C" void YargAR_OnStepDemo(int step)
+{
+   if (YargAR::s_active && !YargAR::s_play && g_pplayer)
       YargAR::SetDemo(YargAR::s_demo + step);
 }
 extern "C" int YargAR_OnToggle(int what) // Returns the new state
@@ -664,6 +703,7 @@ extern "C" const char* YargAR_DemoName() { return YargAR::kDemoNames[YargAR::s_d
 namespace YargAR
 {
 bool IsActive() { return false; }
+bool HidesGame() { return false; }
 bool SkipFrame() { return false; }
 void BeginFrame(Renderer*) { }
 const Matrix3D& GetCabinetView() { static const Matrix3D identity = Matrix3D::MatrixIdentity(); return identity; }

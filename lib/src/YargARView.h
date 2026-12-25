@@ -32,6 +32,7 @@ void YargARView_GetStats(struct YargARStats* stats);
 
 // Implemented by YargAR.cpp
 void YargAR_OnActive(int active);
+void YargAR_OnPlay(int play); // 1: the game as usual, seen in the room. 0: show controls
 void YargAR_OnStepDemo(int step);
 int YargAR_OnToggle(int what); // 0 lights, 1 sound, 2 coils, 3 cabinet
 const char* YargAR_DemoName();
